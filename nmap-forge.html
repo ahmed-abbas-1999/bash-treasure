@@ -507,9 +507,16 @@ function renderBar(){
     h += `<span class="box ${sel.length?'':'empty'} ${active?'active':''}" data-box="${b}" title="click to focus on ${BOX_LABEL[b]}">[${inner}]</span>`;
   });
   h += `<span class="tgt-end">${state.target.trim()||'<TARGET>'}</span>`;
+  const activeEl = document.activeElement;
+  const wasTgt = activeEl && activeEl.id === 'tgtBox';
+  let tSel = null;
+  if (wasTgt) tSel = [activeEl.selectionStart, activeEl.selectionEnd];
   cmdbar.innerHTML = h;
   const ti = document.getElementById('tgtBox');
-  if (ti) ti.addEventListener('input', () => { state.target = ti.value; render(); });
+  if (ti) {
+    if (wasTgt) { ti.focus(); try { ti.setSelectionRange(tSel[0], tSel[1]); } catch(e){} }
+    ti.addEventListener('input', () => { state.target = ti.value; renderOutput(); });
+  }
 }
 
 function command(){
@@ -536,52 +543,62 @@ function warnings(){
   return w;
 }
 
-function render(){
+function renderOutput(){
   renderBar();
-  renderCats();
   cmdOut.innerHTML = command();
   const active = [];
   CATS.forEach(c => activeFlags(c.id).forEach(f => active.push(f.sum || f.label || f.flag)));
   document.getElementById('sumList').innerHTML = active.map(s => `<li>${s}</li>`).join('') || '<li style="color:var(--text-4)">no flags selected yet</li>';
   document.getElementById('warnOut').innerHTML = warnings().map(x => `<div class="warn">${x}</div>`).join('');
   const selCount = [...state.sel].filter(f => { const x = FLAGS.find(y=>y.flag===f); return !(x.root && !state.root); }).length;
-  document.getElementById('footCount').textContent = `Nmap Forge v2.0 — ${FLAGS.length} flags · ${selCount} selected · runs 100% offline in your browser`;
+  document.getElementById('footCount').textContent = `Nmap Forge v2.1 — ${FLAGS.length} flags · ${selCount} selected · runs 100% offline in your browser`;
+}
+function renderAll(restoreScroll){
+  if (restoreScroll) { const y = window.scrollY; renderCats(); window.scrollTo(0, y); }
+  else renderCats();
+  renderOutput();
 }
 
 cmdbar.addEventListener('click', e => {
   const b = e.target.closest('[data-box]');
   if (!b || e.target.tagName === 'INPUT') return;
   state.focus = state.focus === b.dataset.box ? null : b.dataset.box;
-  render();
+  renderAll(true);
 });
-backBtn.onclick = () => { state.focus = null; render(); };
+backBtn.onclick = () => { state.focus = null; renderAll(true); };
 
 catsEl.addEventListener('change', e => {
   const f = FLAGS.find(x => x.flag === e.target.dataset.f);
   if (!f) return;
   if (e.target.checked) {
-    if (f.group) FLAGS.filter(x => x.group === f.group).forEach(x => state.sel.delete(x.flag));
+    if (f.group) {
+      FLAGS.filter(x => x.group === f.group && x.flag !== f.flag).forEach(x => {
+        state.sel.delete(x.flag);
+        const cb = catsEl.querySelector('input[data-f="' + CSS.escape(x.flag) + '"]');
+        if (cb) cb.checked = false;
+      });
+    }
     state.sel.add(f.flag);
   } else state.sel.delete(f.flag);
-  render();
+  renderOutput();
 });
-catsEl.addEventListener('input', e => { if (e.target.dataset.v) { state.vals[e.target.dataset.v] = e.target.value; render(); } });
+catsEl.addEventListener('input', e => { if (e.target.dataset.v) { state.vals[e.target.dataset.v] = e.target.value; renderOutput(); } });
 catsEl.addEventListener('click', e => {
   const c = e.target.dataset.advcat;
-  if (c) { state.adv[c] = !state.adv[c]; render(); return; }
+  if (c) { state.adv[c] = !state.adv[c]; renderAll(true); return; }
   const q = e.target.dataset.q;
   if (q) {
     const box = catsEl.querySelector(`[data-deepbox="${CSS.escape(q)}"]`);
     if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
   }
 });
-document.getElementById('isRoot').addEventListener('change', e => { state.root = e.target.checked; render(); });
+document.getElementById('isRoot').addEventListener('change', e => { state.root = e.target.checked; renderAll(true); });
 
 const presetsEl = document.getElementById('presets');
 PRESETS.forEach(p => {
   const b = document.createElement('button');
   b.className = 'preset'; b.textContent = p.name;
-  b.onclick = () => { state.sel = new Set(); state.vals = {}; state.focus = null; p.set.forEach(f => state.sel.add(f)); Object.assign(state.vals, p.vals); render(); };
+  b.onclick = () => { state.sel = new Set(); state.vals = {}; state.focus = null; p.set.forEach(f => state.sel.add(f)); Object.assign(state.vals, p.vals); renderAll(false); };
   presetsEl.appendChild(b);
 });
 document.getElementById('copyBtn').onclick = () => {
